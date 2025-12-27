@@ -7,4 +7,9 @@ def create_app():
     from .views import views
     
     app.register_blueprint(views,url_prefix='/')
+    
+    @app.get("/healthz")
+    def healthz():
+        return "ok", 200
+    
     return app
