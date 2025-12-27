@@ -1,9 +1,18 @@
 from flask import render_template, request, redirect, url_for, flash, Blueprint
 
 import pandas as pd
+from pathlib import Path
 
-df = pd.read_csv("data/merged.csv")
-df_with_course = pd.read_csv("data/merged_class.csv")
+BASE_DIR = Path(__file__).resolve().parent.parent      # .../backend
+DATA_DIR = BASE_DIR.parent / "data"  
+
+CSV_PATH = DATA_DIR /"merged.csv"  # .../data/merged.csv
+CSV_PATH2 = DATA_DIR /"merged_class.csv"  # .../data/merged.csv
+
+df = pd.read_csv(CSV_PATH)
+df_with_course = pd.read_csv(CSV_PATH2)
+#df = pd.read_csv("data/merged.csv")
+#df_with_course = pd.read_csv("data/merged_class.csv")
 
 views = Blueprint('views', __name__)
 
