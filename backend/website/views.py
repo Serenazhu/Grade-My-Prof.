@@ -1,33 +1,47 @@
-from flask import render_template, request, redirect, url_for, flash, Blueprint
-
-import pandas as pd
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent      # .../backend
-DATA_DIR = BASE_DIR.parent / "data"  
+import pandas as pd
+from flask import Blueprint, redirect, render_template, request, url_for
 
-CSV_PATH = DATA_DIR /"merged.csv"  # .../data/merged.csv
-CSV_PATH2 = DATA_DIR /"merged_class.csv"  # .../data/merged.csv
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
-df = pd.read_csv(CSV_PATH)
-df_with_course = pd.read_csv(CSV_PATH2)
-#df = pd.read_csv("data/merged.csv")
-#df_with_course = pd.read_csv("data/merged_class.csv")
+# Slices at or below this share are left off the pie charts to keep them readable.
+MIN_SLICE_PCT = 1.0
+
+
+def _load(filename):
+    df = pd.read_csv(DATA_DIR / filename)
+    df["Name"] = df["Name"].astype(str).str.replace(r"\s+", " ", regex=True).str.strip()
+    return df
+
+
+# The datasets are small, so they are loaded once at startup and served from memory.
+df = _load("merged.csv")                    # one row per instructor
+df_with_course = _load("merged_class.csv")  # one row per instructor and course
 
 views = Blueprint('views', __name__)
 
+
+def _chart_data(counts, total):
+    """Convert grade counts to percentages of total, dropping tiny slices."""
+    if not total:
+        return {}
+    shares = {label: count / total * 100 for label, count in counts.items()}
+    return {label: round(pct, 1) for label, pct in shares.items() if pct > MIN_SLICE_PCT}
+
+
+def _count(row, column):
+    return int(row.get(column, 0))
+
+
 @views.route('/')
 def home():
-    q = request.args.get("q", "")
-    
-    df["Name"] = df["Name"].astype(str).str.replace(r"\s+", " ", regex=True).str.strip()
-    names = df["Name"].tolist()
-    not_found = request.args.get("not_found", "")
+    return render_template(
+        "index.html",
+        names=df["Name"].tolist(),
+        not_found=request.args.get("not_found", ""),
+    )
 
-    print(len(names))
-    print("query:", q)
-    
-    return render_template("index.html",names=names, not_found=not_found)
 
 @views.route("/professor")
 def professor():
@@ -35,90 +49,52 @@ def professor():
     sub = df[df["Name"] == name]
     if sub.empty:
         return redirect(url_for("views.home", not_found=name))
-    
-    row = sub.iloc[0] 
-    total = int(row["Total"]) 
-    
-    # --- helper: percent of total ---
-    def pct(x):
-        return (x/total*100)
-    
-    # --- PIE CHART ---
-    A = pct(row.get("A", 0))
-    B = pct(row.get("B", 0))
-    C = pct(row.get("C", 0))
-    D = pct(row.get("D", 0))
-    F = pct(row.get("F", 0))
-    W = pct(row.get("W", 0))
-    IPP = pct(row.get("IPP", 0))
-    INP = pct(row.get("INP", 0))
-    Other = IPP+INP
-    
-    THRESH = 1.0  # show only if > 1%
 
-    raw = {
-        "A": A,
-        "B": B,
-        "C": C,
-        "D": D,
-        "F": F,
-        "W": W,
-        "IP": Other,
-    }
+    row = sub.iloc[0]
+    total = _count(row, "Total")
 
-    chart = {k: round(v, 1) for k, v in raw.items() if v > THRESH}
-    
-    # --- PROGRESS BARS ---
-    A_cnt = int(row["A"])
-    B_cnt = int(row["B"])
-    C_cnt = int(row["C"])
-    D_cnt = int(row["D"])
-    F_cnt = int(row["F"])
-    W_cnt = int(row["W"])
-    DF_cnt = D_cnt + F_cnt 
+    chart = _chart_data({
+        "A": row.get("A", 0),
+        "B": row.get("B", 0),
+        "C": row.get("C", 0),
+        "D": row.get("D", 0),
+        "F": row.get("F", 0),
+        "W": row.get("W", 0),
+        "IP": row.get("IPP", 0) + row.get("INP", 0),  # in progress
+    }, total)
+
     bars = [
-        ("A", A_cnt),
-        ("B", B_cnt),
-        ("C", C_cnt),
-        ("D&F", DF_cnt),
-        ("W", W_cnt),
+        ("A", _count(row, "A")),
+        ("B", _count(row, "B")),
+        ("C", _count(row, "C")),
+        ("D&F", _count(row, "D") + _count(row, "F")),
+        ("W", _count(row, "W")),
     ]
-    dept = row["Dept"]
-    
-    # BY COURSE
-    sub_course = df_with_course[df_with_course["Name"] == name]
-    courses = sorted(sub_course["Course"].tolist())
-    
+
     course_cards = []
-    for _, r in sub_course.iterrows():
-        c_total = int(r["Total"]) 
-        course = r["Course"]
-        A = int(r.get("A", 0))
-        B = int(r.get("B", 0))
-        C = int(r.get("C", 0))
-        D = int(r.get("D", 0))
-        F = int(r.get("F", 0))
-        W = int(r.get("W", 0))
-        IPP = int(r.get("IPP", 0))
-        INP = int(r.get("INP", 0))
-        Other = IPP+INP
-        DF = D+F
-        def cpct(x):
-            return (x/c_total*100)
-        c_raw = {
-            "A": cpct(A),
-            "B": cpct(B),
-            "C": cpct(C),
-            "D+F": cpct(DF),
-            "W": cpct(W),
-            "IP": cpct(Other),
+    for _, r in df_with_course[df_with_course["Name"] == name].iterrows():
+        c_total = _count(r, "Total")
+        counts = {
+            "A": _count(r, "A"),
+            "B": _count(r, "B"),
+            "C": _count(r, "C"),
+            "D+F": _count(r, "D") + _count(r, "F"),
+            "W": _count(r, "W"),
         }
-        c_chart = {k: round(v, 1) for k, v in c_raw.items() if v > THRESH}
+        in_progress = _count(r, "IPP") + _count(r, "INP")
         course_cards.append({
-            "course": course,
+            "course": r["Course"],
             "total": c_total,
-            "counts": {"A": A, "B": B, "C":C, "D+F": DF, "W": W},
-            "chart": c_chart,
+            "counts": counts,
+            "chart": _chart_data({**counts, "IP": in_progress}, c_total),
         })
 
-    return render_template("professor.html", name=name, dept=dept, chart=chart, bars=bars, total_cnt=total,courses=courses, course_cards=course_cards)
+    return render_template(
+        "professor.html",
+        name=name,
+        dept=row["Dept"],
+        chart=chart,
+        bars=bars,
+        total_cnt=total,
+        course_cards=course_cards,
+    )

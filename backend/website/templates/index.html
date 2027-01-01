@@ -3,23 +3,25 @@
 {% block title %}Search{% endblock %}
 {% block body_class %}no-scroll{% endblock %}
 
-{% block content %}
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% endblock %}
 
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% block content %}
 
   <div class="min-vh-100 d-flex align-items-center justify-content-center">
     <div class="w-100" style="max-width: 800px; transform: translateY(-25px);">
       <div class="card shadow-lg border-0 rounded-4">
         <div class="card-body p-4 p-md-5">
 
-          <h1 class="display-6 fw-semibold mb-2 text-center">Course Outcome Stats for Every Prof.</h1>
-          <p class="text-muted text-center mb-4"></p>
+          <h1 class="display-6 fw-semibold mb-4 text-center">Course Outcome Stats for Every Prof.</h1>
 
           <form method="get" action="/professor" class="d-flex gap-2">
             <input
               class="form-control form-control-lg shadow-sm"
               name="name"
               list="prof-list"
+              aria-label="Instructor name"
               placeholder="Start typing a name..."
               autocomplete="off"
               required
@@ -33,10 +35,10 @@
             <button type="submit" class="btn btn-primary btn-lg px-4">Go</button>
           </form>
           {% if not_found %}
-          <p class="small text-danger text-center mt-2 mb-0">
-            "{{ not_found }}" not found. Please choose a name from the dropdown.
-          </p>
-        {% endif %}
+            <p class="small text-danger text-center mt-2 mb-0">
+              "{{ not_found }}" not found. Please choose a name from the dropdown.
+            </p>
+          {% endif %}
 
           <p class="text-muted small text-center mt-4 mb-0">
             Data shown is aggregated from <a href="https://www.elcamino.edu/about/institutional-research/reports-and-briefs.php" class="text-muted" target="_blank" rel="noopener noreferrer">source</a>
@@ -47,6 +49,3 @@
     </div>
   </div>
 {% endblock %}
-
-
-

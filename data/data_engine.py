@@ -1,119 +1,117 @@
-import pandas as pd
+"""Clean the college's per-term grade reports and aggregate them.
+
+Reads every spreadsheet in data/excel, writes one cleaned CSV per term to
+data/csv, then writes two aggregated files used by the web app:
+
+    data/merged.csv        one row per instructor
+    data/merged_class.csv  one row per instructor and course
+
+Usage:
+    python data/data_engine.py
+"""
+
 from pathlib import Path
+
+import pandas as pd
+
+DATA_DIR = Path(__file__).resolve().parent
+EXCEL_DIR = DATA_DIR / "excel"
+CSV_DIR = DATA_DIR / "csv"
+
+GRADE_COLS = ["A", "B", "C", "IPP", "D", "F", "INP", "W", "Total"]
+RATE_COLS = ["Compl", "Succ."]
+
+# The reports export with either 16 or 17 columns. In the 17-column layout the
+# department code lands in one of two adjacent columns.
+COLUMNS_16 = ["Division Name", "Dept", "Course", "Name", "Meth", "Succ.", "Compl",
+              "A", "B", "C", "IPP", "D", "F", "INP", "W", "Total"]
+COLUMNS_17 = ["Division Name", "Dept_1", "Dept_2", "Course", "Name", "Meth", "Succ.", "Compl",
+              "A", "B", "C", "IPP", "D", "F", "INP", "W", "Total"]
+
+HEADER_ROWS = 4   # report title block above the table
+FOOTER_ROWS = 2   # grand-total block below the table
 
 
 def clean(file_path):
-    
+    """Return one term's report as a tidy DataFrame with one row per section."""
     raw = pd.read_excel(file_path, sheet_name=0, header=None, dtype=str)
-    raw = raw.iloc[4:].reset_index(drop=True)
-    raw = raw.iloc[:-2]
+    raw = raw.iloc[HEADER_ROWS:].reset_index(drop=True)
+    raw = raw.iloc[:-FOOTER_ROWS]
 
-    
     if raw.shape[1] == 16:
-        raw.columns = [
-        "Division Name","Dept","Course","Name","Meth","Succ.","Compl",
-        "A","B","C","IPP","D","F","INP","W","Total"
-        ]
-    else: 
-        raw.columns = [
-        "Division Name","Dept_1", "Dept_2","Course","Name","Meth","Succ.","Compl",
-        "A","B","C","IPP","D","F","INP","W","Total"
-        ]
+        raw.columns = COLUMNS_16
+    else:
+        raw.columns = COLUMNS_17
         raw["Dept"] = raw["Dept_1"].fillna(raw["Dept_2"])
         raw = raw.drop(columns=["Dept_1", "Dept_2"])
-    
+
+    # Put Dept back in second position so both layouts share one schema.
     cols = raw.columns.tolist()
     cols.remove("Dept")
     cols.insert(1, "Dept")
     raw = raw[cols]
 
-    raw = raw[raw["Course"] != "Course"] # heading on each page
+    # The column header repeats at the top of every page.
+    raw = raw[raw["Course"] != "Course"]
 
+    # Division, department and course are merged cells: filled once, blank below.
     raw = raw.ffill()
+    # The reports print "-" for a count of zero.
     raw = raw.replace("-", 0)
-    
-    #raw = raw.drop(columns=["INP", "IPP"])
-    
-    sum_cols = ["A","B","C","D","F","W","INP", "IPP","Total"]
-    raw[sum_cols] = raw[sum_cols].apply(pd.to_numeric)
-    
-    raw['Succ.'] = pd.to_numeric(raw['Succ.'], errors="coerce")
-    raw['Compl'] = pd.to_numeric(raw['Compl'], errors="coerce")
-    raw = raw.dropna(subset=["Succ.", "Compl"])
-        
-    raw = raw[~raw["Division Name"].str.contains("total", case=False, na=False)] # summary for each department
-    
+
+    raw[GRADE_COLS] = raw[GRADE_COLS].apply(pd.to_numeric)
+    for col in RATE_COLS:
+        raw[col] = pd.to_numeric(raw[col], errors="coerce")
+    raw = raw.dropna(subset=RATE_COLS)
+
+    # Each division ends with a "Total" summary row.
+    raw = raw[~raw["Division Name"].str.contains("total", case=False, na=False)]
+
+    # PDF extraction leaves stray line breaks and irregular spacing.
     raw["Name"] = raw["Name"].astype(str).str.replace(r"\s+", " ", regex=True).str.strip()
     raw["Course"] = raw["Course"].astype(str).str.replace(r"\s+", "", regex=True).str.strip()
 
     raw = raw.drop_duplicates()
 
-    cols = ["A", "B", "C"]
-    drop = ((raw[cols] % 1) != 0).any(axis=1)
-    raw = raw.loc[~drop].copy()
-    
+    # A fractional student count means the row was garbled in extraction.
+    garbled = ((raw[["A", "B", "C"]] % 1) != 0).any(axis=1)
+    raw = raw.loc[~garbled].copy()
+
     raw = raw[raw["Total"] != 0].copy()
+    # Course codes ending in "S" are excluded.
     raw = raw[~raw["Course"].str.endswith("S")]
 
     return raw
 
+
 def merge(all_data, group_class=False):
-    if group_class == False:
-        groupby = "Name"
-    else:
-        groupby = ["Name", "Course"]
+    """Aggregate cleaned terms per instructor, or per instructor and course.
+
+    Grade counts are summed; completion and success rates are averaged.
+    """
+    group_by = ["Name", "Course"] if group_class else "Name"
     all_df = pd.concat(all_data, ignore_index=True)
-    sum_cols = ["A","B","C","D","F","W", "IPP", "INP", "Total"]
-    rate_cols = ["Compl","Succ."]
-    
-    merged = (
-        all_df.groupby(groupby, as_index=False)
-        .agg({
-            "Dept": "first", 
-            **{c: "sum" for c in sum_cols},
-            **{c: "mean" for c in rate_cols},}
-        )
-    )
-    return merged
-    
-folder = Path("data/excel")
 
-all_data = []
-for path in folder.iterdir():
-    df = clean(path)
-    filename = path.name
-    df.to_csv(f"data/csv/{filename}.csv", index=False)
-    all_data.append(df)
-merged_ds = merge(all_data,group_class=False)
-merged_ds.to_csv("data/merged.csv", index=False)
+    return all_df.groupby(group_by, as_index=False).agg({
+        "Dept": "first",
+        **{c: "sum" for c in ["A", "B", "C", "D", "F", "W", "IPP", "INP", "Total"]},
+        **{c: "mean" for c in RATE_COLS},
+    })
 
-merged_class_ds = merge(all_data,group_class=True)
-merged_class_ds.to_csv("data/merged_class.csv", index=False)
-  
 
-# df1 = clean("data/excel/Summer_2024.xlsx")
-# df2 = clean("data/excel/Fall_2024.xlsx")
-# df3 = clean("data/excel/Spring_2025.xlsx")
-# df4 = clean("data/excel/Winter_2025.xlsx")
+def main():
+    CSV_DIR.mkdir(exist_ok=True)
 
-# df5 = clean("data/excel/SP_2024.xlsx")
-# df6 = clean("data/excel/WI_2024.xlsx")
-# df7 = clean("data/excel/FA_2023.xlsx")
-# df8 = clean("data/excel/SU_2023.xlsx")
+    all_data = []
+    for path in sorted(EXCEL_DIR.glob("*.xlsx")):
+        df = clean(path)
+        df.to_csv(CSV_DIR / f"{path.stem}.csv", index=False)
+        all_data.append(df)
+        print(f"{path.name}: {len(df)} sections")
 
-# df1.to_csv("data/csv/SU_2024.csv", index=False)
-# df2.to_csv("data/csv/FA_2024.csv", index=False)
-# df3.to_csv("data/csv/SP_2025.csv", index=False)
-# df4.to_csv("data/csv/WI_2025.csv", index=False)
+    merge(all_data, group_class=False).to_csv(DATA_DIR / "merged.csv", index=False)
+    merge(all_data, group_class=True).to_csv(DATA_DIR / "merged_class.csv", index=False)
 
-# df5.to_csv("data/csv/SP_2024.csv", index=False)
-# df6.to_csv("data/csv/WI_2024.csv", index=False)
-# df7.to_csv("data/csv/FA_2023.csv", index=False)
-# df8.to_csv("data/csv/SU_2023.csv", index=False)
 
-# all_data = [df1,df2,df3,df4,df5,df6,df7,df8]
-# merged_ds = merge(all_data)
-# merged_ds.to_csv("data/merged.csv", index=False)
-# df1.to_csv("FA_2024.csv", index=False)
-# prof_rows = df[df["Name"] == "Murdock, Adam"]
-# print(prof_rows)
+if __name__ == "__main__":
+    main()

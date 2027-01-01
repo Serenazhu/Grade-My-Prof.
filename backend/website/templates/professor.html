@@ -38,7 +38,7 @@
       <div class="card shadow-sm border-0 rounded-4" style="min-height: 520px;">
         <div class="card-body">
           <h2 class="h5 mb-3">Counts</h2>
-          <p class="text-muted mb-4">Total # Students (𐀪): {{ total_cnt }} </p>
+          <p class="text-muted mb-4">Total # Students (𐀪): {{ total_cnt }}</p>
 
           {% for label, count in bars %}
             <div class="mb-3">
@@ -142,9 +142,10 @@
     </div>
   </div>
 
-  <!-- JS libs -->
-  <!-- JS libs -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
 
 <script>
@@ -157,13 +158,13 @@ const mainValues = Object.values(chartData);
 
 const mainCanvas = document.getElementById("gradePie");
 const mainColorMap = {
-    "A":  "#f2f6d0", // blue
-    "B":  "#d0e1d4", // teal
-    "C":  "#d9d2b6", // yellow
-    "D":  "#e4be9e", // orange
-    "F":  "#71697a", // pinkish red
-    "W":  "#8e9aaf", // purple
-    "IP": "#adb5bd"     // grey (if your label is IP)
+    "A":  "#f2f6d0",
+    "B":  "#d0e1d4",
+    "C":  "#d9d2b6",
+    "D":  "#e4be9e",
+    "F":  "#71697a",
+    "W":  "#8e9aaf",
+    "IP": "#adb5bd"  // in progress
   };
   
 new Chart(mainCanvas, {
@@ -173,7 +174,6 @@ new Chart(mainCanvas, {
     datasets: [{
       data: mainValues,
       backgroundColor: mainLabels.map(l => mainColorMap[l] || "#9ca3af")
-      //radius: "100%"
     }]
   },
   options: {
@@ -192,8 +192,7 @@ new Chart(mainCanvas, {
           return `${label}\n${Number(value).toFixed(1)}%`;
         },
   
-        // send more slices outside
-        // bump this up to 7 or 8 if you want even more outside
+        // small slices get their label outside the pie
         anchor: (ctx) => (ctx.dataset.data[ctx.dataIndex] < 6 ? "end" : "center"),
         align:  (ctx) => (ctx.dataset.data[ctx.dataIndex] < 6 ? "end" : "center"),
   
@@ -248,14 +247,10 @@ new Chart(mainCanvas, {
 
     new Chart(canvas.getContext("2d"), {
       type: "pie",
-      clip: false,
-        //layout: { padding: 10 },
-
       data: {
         labels,
         datasets: [{
           data: values,
-          //radius: "98%",
           backgroundColor: greenPalette.slice(0, values.length)
         }]
       },
@@ -274,7 +269,7 @@ new Chart(mainCanvas, {
 
             
           
-            // for mini pies, push more slices outside (try 8–12)
+            // small slices get their label outside the pie
             anchor: (ctx) => (ctx.dataset.data[ctx.dataIndex] < 10 ? "end" : "center"),
             align:  (ctx) => (ctx.dataset.data[ctx.dataIndex] < 10 ? "end" : "center"),
             offset: (ctx) => (ctx.dataset.data[ctx.dataIndex] < 10 ? 8 : 0),
@@ -282,13 +277,12 @@ new Chart(mainCanvas, {
             color: (ctx) => (ctx.dataset.data[ctx.dataIndex] < 10 ? "#000" : "#fff"),
             font: (ctx) => {
               const v = ctx.dataset.data[ctx.dataIndex];
-              return { weight: "400", size: v < 10 ? 9 : 11 }; // not bold
+              return { weight: "400", size: v < 10 ? 9 : 11 };
             },
           
             textAlign: "center",
             clamp: true
-          }
-          ,
+          },
           tooltip: {
             callbacks: {
               label: (context) => `${context.label}: ${context.parsed.toFixed(1)}%`
